@@ -304,8 +304,8 @@ layout=jp)では keycode 121/122 に keysym が無い。そのため FreeRDP 側
 | 英数 | 0x71 | 0x7B | 131 | `Muhenkan` |
 
 手順:
-1. ~~`brew upgrade freerdp`~~ **済み(2026-11-21、3.33.1)**。3.31.0 / 3.31.1 は xrdp 相手に
-   黒画面になる(後述「FreeRDP 3.31.x の黒画面」)ので、その 2 つには戻さないこと
+1. `brew upgrade freerdp`(3.31.1 以上)。**ただし 3.31.0 / 3.31.1 は xrdp 相手に黒画面になる**
+   (後述「FreeRDP 3.31.x の黒画面」)。#13351 を含む次のリリースを待つか、自前ビルドで行う
 2. `build_rdp_args` に `"/kbd:remap:0x72=0x79,remap:0x71=0x7b"` を追加
    (SDL3 クライアントは `freerdp_keyboard_remap_key` を通すので remap が効く)
 3. 接続先ごとに `gsettings set org.gnome.desktop.wm.keybindings switch-input-source
@@ -361,9 +361,8 @@ layout=jp)では keycode 121/122 に keysym が無い。そのため FreeRDP 側
 
 FreeRDP 3.31.0 / 3.31.1 の sdl-freerdp で xrdp 0.10.6 に繋ぐと、接続・ログイン・フレーム受信は
 正常(ログにエラー無し、`RDPGFX_CODECID_PLANAR` が大量に届く)なのに**ウィンドウが真っ黒**になる。
-`/smart-sizing` 無し・`SDL_RENDER_DRIVER=software`・`-gfx` いずれも黒。**このマシンでも 2026-11-21 に実際に踏んだ**
-(brew freerdp が 9/14 に 3.31.1 へ上がっていた。glavine が真っ黒)。`brew upgrade freerdp` で
-**3.33.1** に上げて解消を実機確認済み。黒画面を見たらまず `sdl-freerdp --version` を確認する。
+`/smart-sizing` 無し・`SDL_RENDER_DRIVER=software`・`-gfx` いずれも黒。**このマシンの brew
+freerdp は 3.30.0 のままなので発症しない**。`brew upgrade freerdp` で 3.31.x に上げると踏む。
 
 - **報告**: [FreeRDP/FreeRDP#13348](https://github.com/FreeRDP/FreeRDP/issues/13348)
   (smoltz29j 名義、別 Mac で bisect。3.27.1 / 3.30.0 OK、3.31.1 黒、`gfx.c` の
@@ -381,8 +380,8 @@ FreeRDP 3.31.0 / 3.31.1 の sdl-freerdp で xrdp 0.10.6 に繋ぐと、接続・
 - **FreeRDP 側の回避**: [PR #13351](https://github.com/FreeRDP/FreeRDP/pull/13351)
   (commit 9091f66c3「[gfx] map GFX_PIXEL_FORMAT_XRGB_8888」、2026-09-07 マージ、
   milestone next-3.0)。RAIL(RemoteApp)時だけ BGRA32、それ以外は BGRX32 に戻す。
-  **3.31.1 には未収録**。**3.33.1 には収録済み**(GitHub の compare で 9091f66c3 が
-  3.33.1 の祖先であることを確認、実機でも描画 OK。2026-11-21)。
+  **3.31.1 には未収録**。3.31.2 以降か 3.32.0 で入る見込みなので、brew で上げるときは
+  リリースノートにこの PR が含まれるか確認してから。
 - **自前ビルドで急ぐ場合**(別 Mac で bisect に使った構成): 3.31.1 tarball に上記 1 行 revert
   (または master の 9091f66c3 を cherry-pick)。`cmake -G Ninja -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_PREFIX_PATH=/opt/homebrew -DBUILD_SHARED_LIBS=ON -DWITH_X11=OFF
