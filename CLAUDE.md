@@ -299,11 +299,15 @@ SDL クライアントのセッションウィンドウでは機能しなかっ�
 - **クライアントは remap だけで足りる**。Maddux は未プッシュのコミット 08164ad(2026-09-06)で
   remap 済みだったので かな/英数 が効き、Albies は remap が無かったので効かなかった
   (2026-12-19 に Albies にも追加)。Karabiner は Maddux にも入っていない。
-- **Maddux の構成**: brew の freerdp は 3.30.0 に pin、実際に使うのは 1 行戻した自前ビルド 3.31.1
-  (`~/.local/opt/freerdp-fix/bin/sdl-freerdp`、08164ad の `find_xfreerdp()` が優先)。
-  **08164ad は origin に無く、Albies 側の変更と競合する**(同じ箇所に remap を別の書き方で追加、
-  CLAUDE.md の黒画面の節も別版)。Maddux へは `ssh elwhite` → `ssh maddux.local` で入れる
-  (Albies から直接は鍵が通らない)。
+- **Maddux は 2026-12-20 に Albies と同じ構成へ揃えた**(elwhite 経由の ssh で実施)。
+  それまでは brew の freerdp を自作 tap `smoltz/local` の 3.30.0_1 に pin し、1 行戻した自前ビルド
+  3.31.1(`~/.local/opt/freerdp-fix/bin/sdl-freerdp`)を `find_xfreerdp()` が優先する構成だった
+  (未プッシュのコミット 08164ad)。08164ad は Maddux のローカルブランチ **`maddux-08164ad`** に
+  退避して main を origin に合わせ、brew は unpin → homebrew-core の **3.35.0** に入れ替えた
+  (その時点の最新。Albies は 3.33.1 のまま)。**3.35.0 での実機接続は未確認** — 黒画面などが出たら
+  `brew uninstall freerdp && brew install smoltz/local/freerdp` で 3.30.0_1 に戻せる(かな/英数 は
+  効かなくなる)。`~/.local/opt/freerdp-fix` は残してあるが、もう参照されない(確認後に削除可)。
+  Maddux へは `ssh elwhite` → `ssh maddux.local` で入れる(Albies から直接は鍵が通らない)。
 - **glavine の john も同じ構成にした(2026-12-20)**: elwhite の smoltz の `config1.db` を
   そのままコピー(mozc は両機とも 2.28.4715.102 で同版、md5 一致を確認)し、mozc_server を
   kill して読み直させ、`switch-input-source` は `Ctrl+Shift+;` だけに戻した。
