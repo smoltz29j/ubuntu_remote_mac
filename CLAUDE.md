@@ -236,7 +236,9 @@ xrdp は**同一セッションへ新しい接続が来ると古い接続を蹴�
 - **Python は Tk 8.6 以上を持つものを使う**(`run.sh` の `pick_python` が brew python を優先)。
   システム Python (`/usr/bin/python3`, 3.9) は Tk **8.5** で、最近の macOS では
   **ウィンドウが真っ黒に描画される**ため使えない。brew python は素では `_tkinter` を欠くので
-  `brew install python-tk` が必要(インストール済み、Tk 9.0)。3.9 フォールバック時の保険として
+  `brew install python-tk` が必要(インストール済み、Tk 9.0)。**brew の `python3` が新しい
+  マイナー版に切り替わると、その版の `python-tk@3.x` を入れ直すまで `_tkinter` が消える**
+  (Baldwin で 3.14 → 3.15 のとき発生。後述「かな/英数 を通す」の連鎖の項)。3.9 フォールバック時の保険として
   `from __future__ import annotations` は残している(`X | Y` 注釈は 3.9 では import 時に落ちる)。
 - **Keychain 読み出しは `security find-generic-password -g` を使う**。`-w` は非 ASCII
   パスワードを hex 文字列で出力し、ASCII と区別がつかない。`-g` の `password:` 行は
@@ -304,7 +306,8 @@ SDL クライアントのセッションウィンドウでは機能しなかっ�
   3.31.1(`~/.local/opt/freerdp-fix/bin/sdl-freerdp`)を `find_xfreerdp()` が優先する構成だった
   (未プッシュのコミット 08164ad)。08164ad は Maddux のローカルブランチ **`maddux-08164ad`** に
   退避して main を origin に合わせ、brew は unpin → homebrew-core の **3.35.0** に入れ替えた
-  (その時点の最新。Albies は 3.33.1 のまま)。**3.35.0 での実機接続は未確認** — 黒画面などが出たら
+  (その時点の最新。Albies は 3.33.1 のまま)。**Maddux 自身の 3.35.0 での実機接続は未確認**(3.35.0 そのものは同日に
+  Baldwin で確認済み、後述) — 黒画面などが出たら
   `brew uninstall freerdp && brew install smoltz/local/freerdp` で 3.30.0_1 に戻せる(かな/英数 は
   効かなくなる)。`~/.local/opt/freerdp-fix` は残してあるが、もう参照されない(確認後に削除可)。
   Maddux へは Albies から **`ssh maddux`** で直接入れる(2026-12-20 に Albies の公開鍵を登録し、
@@ -328,6 +331,29 @@ SDL クライアントのセッションウィンドウでは機能しなかっ�
   `Ctrl+Shift+;` で mozc に切り替える。
 - **実機確認済み(2026-12-20)**: Albies(brew FreeRDP 3.33.1 + remap)→ elwhite / glavine の
   両方で かな=日本語 ON / 英数=OFF になることをユーザーが確認。
+- **Baldwin も 2026-12-20 に同じ構成にした**: brew FreeRDP を 3.27.1 → **3.35.0** に上げ
+  (それまで かな/英数 が効かなかった原因は 3.27.1 が LANG1/LANG2 を捨てていたこと)、
+  remap 入りの main を pull。**3.35.0 + xrdp 0.10.6 で描画(黒画面なし)・かな/英数 とも
+  問題なしをユーザーが実機確認**。9091f66c3(黒画面回避)が 3.35.0 の祖先であることも
+  GitHub の compare で確認済み。
+- **`brew upgrade freerdp` は連鎖する(Baldwin で 2026-12-20 に全部踏んだ)**。古い環境から
+  上げるときは次の順で壊れるので、最後まで面倒を見ること:
+  1. 依存の **ffmpeg が 8 → 9** に上がり、**mpv が起動不能**になる(`libavcodec.62.dylib` 等が
+     見つからない。`cam_viewer_mac` が巻き添え)→ `brew upgrade mpv`
+  2. mpv の依存(yt-dlp / vapoursynth)で **python@3.15 が新規に入り、
+     `/opt/homebrew/bin/python3` が 3.15 に切り替わる**。3.15 用の `_tkinter` が無いので
+     `run.sh` が起動できなくなる → `brew install python-tk@3.15`
+  3. その依存で **tcl-tk が 9.0 → 9.1** に上がり、今度は **`python3.14` の tkinter が壊れる**
+     (`libtcl9.0.dylib` が無い)。`python3`(3.15 + Tk 9.1)は動くので `run.sh` は無事。
+     Baldwin の `python3.14` は壊れたまま放置している
+  - 確認は `brew linkage --test <formula>`(実行すると brew の developer mode が勝手に
+    オンになるので `brew developer off` で戻す)と、`python3 -c "import tkinter;
+    tkinter.Tk().destroy()"`。
+  - Baldwin では Command Line Tools が macOS 27 未対応(pkg レシート無し・clang 16)で、
+    brew が毎回最後に `Reinstalling pkgconf` で失敗していた。bottle の展開には影響しないが、
+    このエラーで依存先(mpv)の自動更新まで進まなかったとみられる。CLT は
+    `sudo rm -rf /Library/Developer/CommandLineTools && sudo xcode-select --install` で入れ直す
+    (**入れ直しが終わるまで `/usr/bin/git` も使えなくなる**)。
 
 「macOS が消費する」は誤りだった。SDL は Mac の かな(keyCode 104)/英数(102) を
 `SDL_SCANCODE_LANG1/LANG2` として渡すが、**FreeRDP 3.30.0 以前の SDL3 クライアントがこの 2 つを
