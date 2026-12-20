@@ -3,10 +3,10 @@
 # (python の選定ロジックを二重管理しないため、ここでは選ばず run.sh に委ねる)。
 # バンドルはリポジトリ内に置いたまま使う前提(自分の位置から 3 つ上 = リポジトリ root)。
 #
-# 既知の制限: Dock 上の表示は「Python」になる。Tk が python framework の bundle 情報で
-# 自己申告するためで、exec 連鎖でもバンドル内 symlink 経由でも上書きされる(実測済み)。
-# 直すには pyobjc かコンパイル済みスタブが要るので、方針(標準ライブラリのみ)を優先して
-# 受け入れる。ウィンドウタイトルは Ubuntu Remote で、機能面の影響はない。
+# メニューバーのアプリ名は ubuntu_remote.py の set_macos_app_name() が「Remote」に差し替える
+# (Tk は python framework の bundle 情報で自己申告するので、exec 連鎖でもバンドル内 symlink
+# 経由でも「Python」になる。ctypes で mainBundle の CFBundleName を書き換えて回避、2026-12-20)。
+# アイコンは set_macos_app_icon() が Resources/AppIcon.icns に差し替える(About で確認済み。Dock は未確認)。
 # cd -P: /Applications のシンボリックリンク経由で $0 が渡された場合に、論理パスで
 # ../../.. を畳むと /Applications を指してしまうため、実体パスで辿る
 REPO="$(cd -P "$(dirname "$0")/../../.." && pwd -P)"

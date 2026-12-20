@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -23,6 +24,10 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 APP_NAME = "UbuntuRemote"
+APP_DISPLAY_NAME = "Remote"   # メニューバー / About に出す名前(APP_NAME は保存先・Keychain 用で変えない)
+APP_ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "Ubuntu Remote.app", "Contents", "Resources", "AppIcon.icns")
+APP_VERSION = "1.0"           # Ubuntu Remote.app の CFBundleShortVersionString と揃える
 SUPPORT_DIR = os.path.expanduser(f"~/Library/Application Support/{APP_NAME}")
 PROFILES_PATH = os.path.join(SUPPORT_DIR, "profiles.json")
 LOG_PATH = os.path.join(SUPPORT_DIR, "app.log")
@@ -629,6 +634,13 @@ class MainWindow:
         self.sessions: dict[str, Session] = {}  # profile id → Session
         self.xfreerdp = find_xfreerdp()
 
+        # アプリメニュー: name="apple" のメニューに足した項目が先頭に入り、既定の About を置き換える
+        menubar = tk.Menu(root)
+        app_menu = tk.Menu(menubar, name="apple")
+        app_menu.add_command(label=f"{APP_DISPLAY_NAME} について", command=self.show_about)
+        menubar.add_cascade(menu=app_menu)
+        root["menu"] = menubar
+
         toolbar = ttk.Frame(root, padding=(8, 8, 8, 0))
         toolbar.pack(fill="x")
         for label, command in [
@@ -658,6 +670,24 @@ class MainWindow:
                 "xfreerdp が見つかりません。接続には FreeRDP が必要です。\n\n"
                 "  brew install freerdp\n\n"
                 "プロファイルの管理だけならこのまま使えます。")
+
+    def show_about(self) -> None:
+        freerdp = "見つかりません"
+        if self.xfreerdp:
+            try:
+                out = subprocess.run([self.xfreerdp, "--version"], capture_output=True,
+                                     text=True, timeout=3).stdout.strip()
+                m = re.search(r"version (\S+)", out)
+                freerdp = f"{m.group(1) if m else out} ({self.xfreerdp})"
+            except (OSError, subprocess.SubprocessError):
+                freerdp = self.xfreerdp
+        messagebox.showinfo(
+            f"{APP_DISPLAY_NAME} について",
+            f"{APP_DISPLAY_NAME} {APP_VERSION}",
+            detail="Ubuntu (xrdp) へ接続するリモートデスクトップランチャー\n\n"
+                   f"FreeRDP: {freerdp}\n"
+                   f"Python {sys.version.split()[0]} / Tk {self.root.tk.call('info', 'patchlevel')}",
+            parent=self.root)
 
     # ---- 表示
 
@@ -809,12 +839,73 @@ def rotate_log() -> None:
         pass  # 未作成など。ログが無いだけなので何もしない
 
 
+def _objc():
+    """ctypes で Objective-C ランタイムを叩くための (objc, msg, nsstr) を返す(pyobjc 不使用)。"""
+    import ctypes
+    import ctypes.util
+    objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+    ctypes.cdll.LoadLibrary(ctypes.util.find_library("AppKit"))
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+
+    def msg(obj, sel, *args):
+        proto = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                 *([ctypes.c_void_p] * len(args)))
+        return proto(("objc_msgSend", objc))(obj, objc.sel_registerName(sel), *args)
+
+    def nsstr(s: str):
+        return msg(objc.objc_getClass(b"NSString"), b"stringWithUTF8String:", s.encode("utf-8"))
+
+    return objc, msg, nsstr
+
+
+def set_macos_app_name(name: str) -> None:
+    """メニューバーのアプリ名(既定は「Python」)を差し替える。
+
+    Tk は python framework の bundle 情報をそのまま名乗るので、NSApplication が出来る前
+    (= tk.Tk() の前)に mainBundle の CFBundleName を書き換える。pyobjc を使わず ctypes で
+    Objective-C ランタイムを直接叩く(標準ライブラリのみの方針)。「Hide/Quit <名前>」と
+    LaunchServices 上の名前(lsappinfo)も追従することを実測済み。失敗しても名前が
+    Python のままになるだけなので、例外は握りつぶす。
+    """
+    try:
+        objc, msg, nsstr = _objc()
+        bundle = msg(objc.objc_getClass(b"NSBundle"), b"mainBundle")
+        info = msg(bundle, b"localizedInfoDictionary") or msg(bundle, b"infoDictionary")
+        if info:
+            msg(info, b"setObject:forKey:", nsstr(name), nsstr("CFBundleName"))
+    except Exception as e:  # noqa: BLE001 — 見た目だけの処理で起動を止めない
+        log(f"アプリ名の設定に失敗: {e}")
+
+
+def set_macos_app_icon(path: str) -> None:
+    """アプリのアイコン(既定は Python のロケット)を icns に差し替える。
+
+    About などの messagebox(NSAlert)と Dock はアプリアイコンを表示するので、これで両方変わる。
+    NSApplication が要るので tk.Tk() の後に呼ぶ。失敗しても Python のアイコンのままになるだけ。
+    """
+    try:
+        if not os.path.exists(path):
+            return
+        objc, msg, nsstr = _objc()
+        image = msg(msg(objc.objc_getClass(b"NSImage"), b"alloc"), b"initWithContentsOfFile:", nsstr(path))
+        if image:
+            app = msg(objc.objc_getClass(b"NSApplication"), b"sharedApplication")
+            msg(app, b"setApplicationIconImage:", image)
+    except Exception as e:  # noqa: BLE001
+        log(f"アプリアイコンの設定に失敗: {e}")
+
+
 def main() -> None:
     global SCREEN_SIZE
     os.makedirs(SUPPORT_DIR, exist_ok=True)
     rotate_log()
     log("起動")
+    set_macos_app_name(APP_DISPLAY_NAME)
     root = tk.Tk()
+    set_macos_app_icon(APP_ICON_PATH)
     SCREEN_SIZE = (root.winfo_screenwidth(), root.winfo_screenheight())
     MainWindow(root)
     # ランチャーを閉じても接続中の xfreerdp ウィンドウは残る(自動再接続の監視だけ止まる)

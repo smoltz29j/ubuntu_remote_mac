@@ -355,6 +355,11 @@ SDL クライアントのセッションウィンドウでは機能しなかっ�
     このエラーで依存先(mpv)の自動更新まで進まなかったとみられる。CLT は
     `sudo rm -rf /Library/Developer/CommandLineTools && sudo xcode-select --install` で入れ直す
     (**入れ直しが終わるまで `/usr/bin/git` も使えなくなる**)。
+  - **Maddux も 2026-12-20 に同じ状態だったので CLT を入れ直した**(レシート無し・clang 16 →
+    CLT 27.3 / clang 21 / git 2.54)。ソフトウェアアップデートには出てこないので上の 2 コマンドで行う。
+    その後 `brew reinstall pkgconf` と `brew upgrade`(29 件、mpv 0.42.0・python 3.15.3 / 3.14.11 など)を
+    実施し、失敗なし。Maddux は freerdp / ffmpeg / tcl-tk が既に最新だったので上の連鎖は起きなかった。
+    更新後に tkinter(3.15・3.14 とも Tk 9.1.0)・mpv・sdl-freerdp 3.35.0 の起動を確認(実機接続は未確認のまま)。
 
 「macOS が消費する」は誤りだった。SDL は Mac の かな(keyCode 104)/英数(102) を
 `SDL_SCANCODE_LANG1/LANG2` として渡すが、**FreeRDP 3.30.0 以前の SDL3 クライアントがこの 2 つを
