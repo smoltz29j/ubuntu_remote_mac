@@ -223,16 +223,30 @@ curl -fsSL $BASE/pipewire-xrdp.desktop.in \
 
 ### 5. 日本語入力
 
-入力ソースの切替は **`Ctrl+Shift+;`**(2026-09-03 以降、Mac 側の変換ツールは無し)。
-Ubuntu 側は**接続先ごとに**同じキーバインドを設定しておくこと:
+日本語入力の ON/OFF は Mac の **かな(ON)/ 英数(OFF)キー**(Mac 側の変換ツールは不要)。
+入力ソースを mozc にしたまま、mozc 自身の IME ON/OFF を切り替える方式。
+Ubuntu 側は**接続先ごとに** mozc のキー設定(`ibus-setup-mozc-jp` →「キー設定」→ 編集)で
+次を割り当てておくこと:
+
+| モード | 入力キー | コマンド |
+|---|---|---|
+| 直接入力 | Henkan | IME を有効化 |
+| 入力文字なし / 変換前入力中 / 変換中 | Muhenkan | IME を無効化 |
+
+入力ソース自体(mozc ⇔ jp)の切替は **`Ctrl+Shift+;`**:
 
 ```bash
 gsettings set org.gnome.desktop.wm.keybindings switch-input-source \
   "['<Control><Shift>semicolon']"
 ```
 
-Mac の かな/英数 キーは FreeRDP 3.30 以前の SDL クライアントが捨てていた(3.31.1 で対応)。
-物理キーで切り替えたい場合の手順(未実施)は CLAUDE.md の「かな/英数 を通す計画」を参照。
+**ここに `Henkan_Mode` / `Muhenkan` を足してはいけない** — GNOME が先に横取りして
+ただのトグルになり、mozc の ON/OFF が効かなくなる。
+
+かな/英数 を通すには **FreeRDP 3.31.1 以降**が必要(3.30 以前の SDL クライアントはこの 2 キーを
+捨てる。3.31.0 / 3.31.1 は xrdp 相手に黒画面になるので実際には 3.33.1 以降を使う)。
+ランチャーは `/kbd:remap:0x72=0x79,remap:0x71=0x7b` で、xrdp 側に keysym のある
+変換(`Henkan_Mode`)/ 無変換(`Muhenkan`)のスキャンコードへ付け替えて送る。
 以前は Karabiner-Elements で `sdl-freerdp` 前面時のみ `Ctrl+Shift+;` へ変換していたが、
 Karabiner 16.x が 3 秒ごとにプロセスを起動し続ける実装だったため 2026-09-03 に撤去した
 (ルールは `karabiner/ubuntu_remote_ime.json` に記録として残す)。
@@ -294,7 +308,7 @@ ACL で後付けする。
 1. デスクトップに Dock・壁紙・アイコンが出る(出なければ `.xsessionrc` → ログアウトして再接続)
 2. H.264 が効いている: `sudo grep "Matched H264 mode" /var/log/xrdp.log`
 3. 音が出る: セッション内で `pgrep -af libpipewire-module-xrdp` が返す
-4. `Ctrl+Shift+;` で日本語入力が切り替わる
+4. かな で日本語入力 ON、英数 で OFF になる
 5. 専用アカウント方式なら、コンソールにログインしたまま接続できることを確認
 
 ### 8. トラブルシュート早見表
@@ -563,16 +577,29 @@ runs inside the session.
 
 ### 5. Japanese input
 
-Input sources are switched with **`Ctrl+Shift+;`** (no key-remapping tool on the Mac since
-2026-09-03). Configure the matching binding on **every** Ubuntu host you connect to:
+Japanese input is turned on/off with the Mac **かな (on) / 英数 (off) keys** (no key-remapping
+tool needed on the Mac). The input source stays on mozc and mozc's own IME on/off is switched.
+On **every** Ubuntu host, assign these in mozc's key settings (`ibus-setup-mozc-jp` → keymap → customize):
+
+| Mode | Key | Command |
+|---|---|---|
+| DirectInput | Henkan | IMEOn |
+| Precomposition / Composition / Conversion | Muhenkan | IMEOff |
+
+Switching the input source itself (mozc ⇔ jp) is **`Ctrl+Shift+;`**:
 
 ```bash
 gsettings set org.gnome.desktop.wm.keybindings switch-input-source \
   "['<Control><Shift>semicolon']"
 ```
 
-The Mac かな/英数 keys were dropped by the FreeRDP SDL client up to 3.30 (mapped in 3.31.1).
-The not-yet-done plan for using the physical keys is in CLAUDE.md ("かな/英数 を通す計画").
+**Do not add `Henkan_Mode` / `Muhenkan` to this binding** — GNOME grabs the keys first, they
+become a plain toggle, and mozc's on/off stops working.
+
+The かな/英数 keys need **FreeRDP 3.31.1 or later** (the SDL client dropped them up to 3.30;
+3.31.0 / 3.31.1 render a black screen against xrdp, so use 3.33.1 or later in practice).
+The launcher passes `/kbd:remap:0x72=0x79,remap:0x71=0x7b` so they arrive as the scancodes
+that xrdp maps to `Henkan_Mode` / `Muhenkan`.
 Karabiner-Elements used to remap them to `Ctrl+Shift+;` while `sdl-freerdp` was frontmost;
 it was removed on 2026-09-03 because Karabiner 16.x spawns helper processes every 3 seconds
 (the rule is kept for reference in `karabiner/ubuntu_remote_ime.json`).
@@ -625,7 +652,7 @@ connecting. One pass through this list on first connect catches all of them:
 1. The desktop shows the dock, wallpaper and icons (if not: `.xsessionrc`, then log out and reconnect)
 2. H.264 is active: `sudo grep "Matched H264 mode" /var/log/xrdp.log`
 3. Sound works: `pgrep -af libpipewire-module-xrdp` returns a line inside the session
-4. `Ctrl+Shift+;` toggles Japanese input
+4. かな turns Japanese input on, 英数 turns it off
 5. With a dedicated remote account, connecting works while the console stays logged in
 
 ### 8. Troubleshooting

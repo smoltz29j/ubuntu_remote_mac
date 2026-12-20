@@ -262,11 +262,13 @@ def build_rdp_args(profile: dict) -> list[str]:
         # 日本語入力はリモートの ibus-mozc に行わせる(Mac 側 IME を使う
         # /kbd:unicode は SDL クライアントのセッションウィンドウでは機能しなかった)。
         # 無指定だと macOS の入力ソース(ABC)から US 配列として申告され記号配置がずれるので、
-        # 日本語配列を明示する。なお IME の切り替えは かな/英数 キーでは不可
-        # (FreeRDP 3.30 以前の SDL クライアントが捨てる。3.31.1 で対応、remap 案は
-        # CLAUDE.md「かな/英数 を通す計画」)。現状は Ctrl+Shift+; を直接押す運用
-        # (Karabiner は 2026-09-03 に撤去)。詳細は CLAUDE.md「日本語入力」参照。
-        "/kbd:layout:0x00000411",
+        # 日本語配列を明示する。
+        # かな/英数 キー: FreeRDP 3.31.1 以降の SDL クライアントは かな=0x72 / 英数=0x71 で
+        # 送るが、xorgxrdp は「スキャンコード+8」を X keycode にするだけで 122/121 には
+        # keysym が無い。keysym のある 0x79 (Henkan_Mode) / 0x7B (Muhenkan) へ付け替える。
+        # サーバー側は mozc キーマップで Henkan=IMEOn / Muhenkan=IMEOff にしておく。
+        # 入力ソース切替は Ctrl+Shift+;。詳細は CLAUDE.md「日本語入力」参照。
+        "/kbd:layout:0x00000411,remap:0x72=0x79,remap:0x71=0x7b",
         "+auto-reconnect",
         f"/auto-reconnect-max-retries:{RETRY_MAX}",
         "+clipboard" if profile["redirect_clipboard"] else "-clipboard",

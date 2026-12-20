@@ -253,21 +253,24 @@ SDL クライアントのセッションウィンドウでは機能しなかっ�
   から US 配列として申告され、記号配置がずれる。指定するとセッション側が
   `model: pc105 / layout: jp` になり、`Eisu_toggle`(66)・`Henkan_Mode`(129)・
   `Muhenkan`(131)・`Hiragana_Katakana`(208)の keysym に正しく解決される。
-- **Mac の かな/英数 キーは使えない。** ことえりが有効だと macOS が IME 層より手前で消費し、
-  Ubuntu 側には **1 イベントも到達しない**(押下時にメニューバーが あ/A で切り替わるのが証拠)。
-  ことえりを無効化すれば通る可能性はあるが、Mac 側で日本語が打てなくなるので採らない。
+- **Mac の かな/英数 キーは使える(2026-12-19 以降)。** 以前は「macOS が消費して 1 イベントも
+  到達しない」と結論していたが誤りで、FreeRDP 3.30 以前の SDL クライアントが捨てていただけ。
+  FreeRDP 3.31.1 以降 + `/kbd:remap` + サーバー側 mozc キーマップで、ことえり有効のまま
+  かな=IME ON / 英数=IME OFF になる(後述「かな/英数 を通す」)。
 - **`Ctrl+Space` 系の組み合わせも使えない。** キー自体は到達するが、**Ctrl の押下が主キーより
   約 37ms 遅れて届く**ため、押下の瞬間に判定する GNOME のグラブと永久に一致しない
   (8 回中 8 回とも `ctrl=0`)。macOS 側の「前の入力ソースを選択 = Ctrl+Space」が有効なのが原因。
   一方 **`Ctrl+Shift+<文字>` では修飾キーが正しく先行する**(実測 `ctrl=1 shift=1`)。
 - **結論の構成**:
   - Ubuntu 側 — `gsettings set org.gnome.desktop.wm.keybindings switch-input-source
-    "['<Control><Shift>semicolon']"`。入力ソースは `[('ibus','mozc-jp'), ('xkb','jp')]` の 2 つ
-    なのでこれは**トグル**。真の ON/OFF が要るなら mozc 単独ソース化 + mozc キーマップの
-    `IMEOn`/`IMEOff` が正攻法(未実施)。**接続先ごとに設定が要る** — Karabiner のルールは
+    "['<Control><Shift>semicolon']"`。**ここに `Henkan_Mode` / `Muhenkan` を足さない**
+    (GNOME が横取りしてトグルになり、mozc の ON/OFF が死ぬ。2026-12-19 に一度やって戻した。
+    glavine の john も同日に戻した)。入力ソースは `[('ibus','mozc-jp'), ('xkb','jp')]` の 2 つ
+    なのでこれは**トグル**。真の ON/OFF は mozc キーマップの `IMEOn`/`IMEOff` で行う
+    (elwhite / glavine とも設定済み、後述)。**接続先ごとに設定が要る** — Karabiner のルールは
     前面が `sdl-freerdp` なら接続先を問わず `Ctrl+Shift+;` を送るので、繋ぐ Ubuntu 側すべてで
     同じキーバインドにしておくこと(elwhite / glavine とも設定済み)。
-  - Mac 側 — **変換ツール無し。`Ctrl+Shift+;` を直接押す**(2026-09-03 以降)。
+  - Mac 側 — **変換ツール無し。かな(ON)/英数(OFF)を直接押す**。入力ソース切替は `Ctrl+Shift+;`。
     2026-09-03 までは **Karabiner-Elements** で `sdl-freerdp` 前面時のみ かな/英数 →
     `Ctrl+Shift+;` に変換していた(ルールは記録として `karabiner/ubuntu_remote_ime.json` に残す。
     `frontmost_application_if` は `file_paths` の末尾一致 `"sdl-freerdp$"` で書く必要があった)。
@@ -285,9 +288,31 @@ SDL クライアントのセッションウィンドウでは機能しなかっ�
   - ランチャー本体でこの変換をやるには CGEventTap(ctypes + CFRunLoop、約 200 行)が必要で、
     「入力監視」権限が **Python バイナリのパスに紐づく**ため brew python 更新で壊れる。採らない。
 
-### かな/英数 を通す計画(未実施、2026-09-03 調査)
+### かな/英数 を通す(2026-09-03 調査、2026-12-19 に Albies へ remap 追加)
 
-「macOS が消費する」は誤りの可能性が高い。SDL は Mac の かな(keyCode 104)/英数(102) を
+**現状(2026-12-20 に Maddux・elwhite を実地調査して確定)**:
+
+- **elwhite は mozc キーマップで真の ON/OFF**。`~/.config/mozc/config1.db`(2026-11-24 更新)に
+  `DirectInput Henkan IMEOn` / `Precomposition・Composition・Conversion Muhenkan IMEOff` がある
+  (`strings ~/.config/mozc/config1.db | grep -i henkan` で読める)。入力ソースは mozc-jp のまま使う。
+  GNOME の `switch-input-source` は `Ctrl+Shift+;` だけにしておく。
+- **クライアントは remap だけで足りる**。Maddux は未プッシュのコミット 08164ad(2026-09-06)で
+  remap 済みだったので かな/英数 が効き、Albies は remap が無かったので効かなかった
+  (2026-12-19 に Albies にも追加)。Karabiner は Maddux にも入っていない。
+- **Maddux の構成**: brew の freerdp は 3.30.0 に pin、実際に使うのは 1 行戻した自前ビルド 3.31.1
+  (`~/.local/opt/freerdp-fix/bin/sdl-freerdp`、08164ad の `find_xfreerdp()` が優先)。
+  **08164ad は origin に無く、Albies 側の変更と競合する**(同じ箇所に remap を別の書き方で追加、
+  CLAUDE.md の黒画面の節も別版)。Maddux へは `ssh elwhite` → `ssh maddux.local` で入れる
+  (Albies から直接は鍵が通らない)。
+- **glavine の john も同じ構成にした(2026-12-20)**: elwhite の smoltz の `config1.db` を
+  そのままコピー(mozc は両機とも 2.28.4715.102 で同版、md5 一致を確認)し、mozc_server を
+  kill して読み直させ、`switch-input-source` は `Ctrl+Shift+;` だけに戻した。
+  入力ソースが `xkb jp` になっていると mozc にキーが届かないので、効かなければまず
+  `Ctrl+Shift+;` で mozc に切り替える。
+- **実機確認済み(2026-12-20)**: Albies(brew FreeRDP 3.33.1 + remap)→ elwhite / glavine の
+  両方で かな=日本語 ON / 英数=OFF になることをユーザーが確認。
+
+「macOS が消費する」は誤りだった。SDL は Mac の かな(keyCode 104)/英数(102) を
 `SDL_SCANCODE_LANG1/LANG2` として渡すが、**FreeRDP 3.30.0 以前の SDL3 クライアントがこの 2 つを
 `RDP_SCANCODE_UNKNOWN` にして捨てていた**。FreeRDP 3.31.1(2026-08-29 のコミット
 "support jp YEN/RO/EISUU/KANA keys")で かな → 0x72、英数 → 0x71 に対応。brew の freerdp は
@@ -304,18 +329,17 @@ layout=jp)では keycode 121/122 に keysym が無い。そのため FreeRDP 側
 | 英数 | 0x71 | 0x7B | 131 | `Muhenkan` |
 
 手順:
-1. `brew upgrade freerdp`(3.31.1 以上)。**ただし 3.31.0 / 3.31.1 は xrdp 相手に黒画面になる**
-   (後述「FreeRDP 3.31.x の黒画面」)。#13351 を含む次のリリースを待つか、自前ビルドで行う
-2. `build_rdp_args` に `"/kbd:remap:0x72=0x79,remap:0x71=0x7b"` を追加
-   (SDL3 クライアントは `freerdp_keyboard_remap_key` を通すので remap が効く)
-3. 接続先ごとに `gsettings set org.gnome.desktop.wm.keybindings switch-input-source
-   "['Henkan_Mode', 'Muhenkan']"`(真の ON/OFF にするなら mozc キーマップで
-   Henkan=IMEOn / Muhenkan=IMEOff)
-4. 上の「キー到達を実測する手順」で keycode 129/131 が届くことを確認してから README を更新
-
-**未確認**: macOS がことえり有効時に SDL ウィンドウへ かな/英数 の keyDown を渡すか。
-以前の「1 イベントも到達しない」実測は FreeRDP 3.30 が捨てていた時のものなので、
-3.31.1 で再測定が必要。届かなければ `Ctrl+Shift+;` 運用のまま。
+1. ~~`brew upgrade freerdp`~~ **済み(2026-11-21、3.33.1)**。3.31.0 / 3.31.1 は xrdp 相手に
+   黒画面になる(後述「FreeRDP 3.31.x の黒画面」)ので、その 2 つには戻さないこと
+2. **済み** — `build_rdp_args` の `/kbd:` を
+   `"/kbd:layout:0x00000411,remap:0x72=0x79,remap:0x71=0x7b"` に(1 つの `/kbd:` に
+   カンマ区切りでまとめる。SDL3 クライアントは `freerdp_keyboard_remap_key` を通すので効く)
+3. 接続先ごとに mozc キーマップで Henkan=IMEOn / Muhenkan=IMEOff(elwhite・glavine とも済み)。
+   GNOME の `switch-input-source` に Henkan_Mode / Muhenkan を割り当てる案は**採らない**(トグルになる)。
+   ssh から gsettings を触るときは `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus` を
+   付けると稼働中セッションに即反映される。glavine は **john** で入る
+   (`ssh glavine` は smoltz になるので `ssh john@192.168.100.201`)
+4. **済み** — README 更新
 
 #### 調査記録(2026-09-03、根拠の所在)
 
@@ -361,8 +385,9 @@ layout=jp)では keycode 121/122 に keysym が無い。そのため FreeRDP 側
 
 FreeRDP 3.31.0 / 3.31.1 の sdl-freerdp で xrdp 0.10.6 に繋ぐと、接続・ログイン・フレーム受信は
 正常(ログにエラー無し、`RDPGFX_CODECID_PLANAR` が大量に届く)なのに**ウィンドウが真っ黒**になる。
-`/smart-sizing` 無し・`SDL_RENDER_DRIVER=software`・`-gfx` いずれも黒。**このマシンの brew
-freerdp は 3.30.0 のままなので発症しない**。`brew upgrade freerdp` で 3.31.x に上げると踏む。
+`/smart-sizing` 無し・`SDL_RENDER_DRIVER=software`・`-gfx` いずれも黒。**このマシンでも 2026-11-21 に実際に踏んだ**
+(brew freerdp が 9/14 に 3.31.1 へ上がっていた。glavine が真っ黒)。`brew upgrade freerdp` で
+**3.33.1** に上げて解消を実機確認済み。黒画面を見たらまず `sdl-freerdp --version` を確認する。
 
 - **報告**: [FreeRDP/FreeRDP#13348](https://github.com/FreeRDP/FreeRDP/issues/13348)
   (smoltz29j 名義、別 Mac で bisect。3.27.1 / 3.30.0 OK、3.31.1 黒、`gfx.c` の
@@ -380,8 +405,8 @@ freerdp は 3.30.0 のままなので発症しない**。`brew upgrade freerdp` 
 - **FreeRDP 側の回避**: [PR #13351](https://github.com/FreeRDP/FreeRDP/pull/13351)
   (commit 9091f66c3「[gfx] map GFX_PIXEL_FORMAT_XRGB_8888」、2026-09-07 マージ、
   milestone next-3.0)。RAIL(RemoteApp)時だけ BGRA32、それ以外は BGRX32 に戻す。
-  **3.31.1 には未収録**。3.31.2 以降か 3.32.0 で入る見込みなので、brew で上げるときは
-  リリースノートにこの PR が含まれるか確認してから。
+  **3.31.1 には未収録**。**3.33.1 には収録済み**(GitHub の compare で 9091f66c3 が
+  3.33.1 の祖先であることを確認、実機でも描画 OK。2026-11-21)。
 - **自前ビルドで急ぐ場合**(別 Mac で bisect に使った構成): 3.31.1 tarball に上記 1 行 revert
   (または master の 9091f66c3 を cherry-pick)。`cmake -G Ninja -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_PREFIX_PATH=/opt/homebrew -DBUILD_SHARED_LIBS=ON -DWITH_X11=OFF
