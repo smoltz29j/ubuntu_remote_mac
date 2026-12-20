@@ -307,7 +307,17 @@ SDL クライアントのセッションウィンドウでは機能しなかっ�
   (その時点の最新。Albies は 3.33.1 のまま)。**3.35.0 での実機接続は未確認** — 黒画面などが出たら
   `brew uninstall freerdp && brew install smoltz/local/freerdp` で 3.30.0_1 に戻せる(かな/英数 は
   効かなくなる)。`~/.local/opt/freerdp-fix` は残してあるが、もう参照されない(確認後に削除可)。
-  Maddux へは `ssh elwhite` → `ssh maddux.local` で入れる(Albies から直接は鍵が通らない)。
+  Maddux へは Albies から **`ssh maddux`** で直接入れる(2026-12-20 に Albies の公開鍵を登録し、
+  `~/.ssh/config` に `Host maddux` → `maddux.local` を追加。それ以前は elwhite 経由のみだった)。
+  同日に Mac の **Baldwin(192.168.100.203、macOS)** とも相互に鍵を入れた: Albies から
+  `ssh maddux` / `ssh baldwin`、Maddux・Baldwin から `ssh albies`(Albies のリモートログインを
+  オンにした)。Baldwin は別セグメントで `albies.local` が引けないため、Baldwin 側の `albies` は
+  IP 直書き(`192.168.101.203`)。この IP は RTX1300 の DHCP 予約で固定してある
+  (`dhcp scope 7` / bind 先は Albies の**プライベート Wi-Fi アドレス** `06:4c:ee:97:3d:c3`。
+  2026-12-20 に elwhite 経由で投入・save。Maddux の有線は以前から `scope 8` で `.202` 固定)。
+  Albies のプライベート Wi-Fi アドレスが「ローテーション」になると MAC が変わって予約が外れる。
+  RTX1300 へは elwhite から `ssh smoltz@192.168.101.1`(作業前に
+  `elwhite:~/claude/network/rtx1300/HANDOFF.md` の絶対ルールを読む。変更は都度承認)。
 - **glavine の john も同じ構成にした(2026-12-20)**: elwhite の smoltz の `config1.db` を
   そのままコピー(mozc は両機とも 2.28.4715.102 で同版、md5 一致を確認)し、mozc_server を
   kill して読み直させ、`switch-input-source` は `Ctrl+Shift+;` だけに戻した。
