@@ -345,7 +345,8 @@ SDL クライアントのセッションウィンドウでは機能しなかっ�
      `run.sh` が起動できなくなる → `brew install python-tk@3.15`
   3. その依存で **tcl-tk が 9.0 → 9.1** に上がり、今度は **`python3.14` の tkinter が壊れる**
      (`libtcl9.0.dylib` が無い)。`python3`(3.15 + Tk 9.1)は動くので `run.sh` は無事。
-     Baldwin の `python3.14` は壊れたまま放置している
+     → `brew upgrade python-tk@3.14`(python@3.14 も 3.14.11 に上がり、Tk 9.1 で動く。
+     Baldwin で実施済み)
   - 確認は `brew linkage --test <formula>`(実行すると brew の developer mode が勝手に
     オンになるので `brew developer off` で戻す)と、`python3 -c "import tkinter;
     tkinter.Tk().destroy()"`。
