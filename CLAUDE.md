@@ -316,8 +316,11 @@ SDL クライアントのセッションウィンドウでは機能しなかっ�
   (`dhcp scope 7` / bind 先は Albies の**プライベート Wi-Fi アドレス** `06:4c:ee:97:3d:c3`。
   2026-12-20 に elwhite 経由で投入・save。Maddux の有線は以前から `scope 8` で `.202` 固定)。
   Albies のプライベート Wi-Fi アドレスが「ローテーション」になると MAC が変わって予約が外れる。
-  RTX1300 へは elwhite から `ssh smoltz@192.168.101.1`(作業前に
-  `elwhite:~/claude/network/rtx1300/HANDOFF.md` の絶対ルールを読む。変更は都度承認)。
+  **RTX1300(192.168.101.1)には、Albies からユーザーの許可なしに入らない**(2026-12-20 の指示。
+  読み取りだけでも事前に聞く)。`sshd host` で接続元を elwhite / Maddux / VPN 範囲に限定してあり、
+  Albies は意図的に許可外のまま。elwhite 経由(`ssh smoltz@192.168.101.1`)なら技術的には入れるが、
+  勝手に踏み台にしない。許可を得て入るときは先に
+  `elwhite:~/claude/network/rtx1300/HANDOFF.md` の絶対ルールを読む。
 - **glavine の john も同じ構成にした(2026-12-20)**: elwhite の smoltz の `config1.db` を
   そのままコピー(mozc は両機とも 2.28.4715.102 で同版、md5 一致を確認)し、mozc_server を
   kill して読み直させ、`switch-input-source` は `Ctrl+Shift+;` だけに戻した。
