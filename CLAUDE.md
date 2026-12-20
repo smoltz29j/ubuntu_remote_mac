@@ -240,6 +240,23 @@ xrdp は**同一セッションへ新しい接続が来ると古い接続を蹴�
   マイナー版に切り替わると、その版の `python-tk@3.x` を入れ直すまで `_tkinter` が消える**
   (Baldwin で 3.14 → 3.15 のとき発生。後述「かな/英数 を通す」の連鎖の項)。3.9 フォールバック時の保険として
   `from __future__ import annotations` は残している(`X | Y` 注釈は 3.9 では import 時に落ちる)。
+- **同一セグメントの接続先だけ `No route to host` で即失敗したら「ローカルネットワーク」許可を疑う**
+  (Maddux で 2026-12-20 に発生。elwhite だけ exit=141 で失敗し、別セグメントの glavine は繋がる。
+  ターミナルから `./run.sh` で起動すると通る。再起動や設定の「Python」のオンオフでは直らない)。
+  原因は macOS の不整合: brew が Python を更新(3.15.0_1 → 3.15.3)した後、新しいバイナリの UUID が
+  nehelper の UUID キャッシュ上で古いルール `org.python.python`(DenyMulticast=true・未回答)に
+  紐づき、「許可済み」と判定されてダイアログが出ないまま、カーネル側では拒否され続ける。
+  設定の一覧にある「Python」は消えた旧バイナリ(`Python-<UUID>` ルール)のもので無関係。
+  アプリ名を「Remote」に変えた件も無関係(素の Python.app を `open` しても再現)。
+  - **診断**: `/usr/bin/log show --last 1m --info --debug --predicate 'process IN {"nehelper","UserEventAgent"}
+    AND subsystem == "com.apple.networkextension"'` に `Got local network blocked notification` →
+    `Local network allowed by preference for Python (org.python.python)` が並べばこれ
+    (**zsh では `log` が組み込みコマンドなので必ず `/usr/bin/log`**)。
+  - **対処(実施済み)**: `Python.app/Contents/MacOS/Python` の LC_UUID 16 バイトを新しい値に書き換え、
+    `codesign -f -s - -i Python-55554944<新UUIDのhex>` で再署名して差し替える(コピーを作って `mv`)。
+    その後アプリを起動すると許可ダイアログが出るので「許可」。ダイアログは他のウィンドウの裏に
+    出ることがあり、プロセスが終わると無効になる。戻すなら `brew reinstall python@3.15`。
+    **brew が Python を更新するたびに再発しうる**(次に起きたら同じ処置)。
 - **Keychain 読み出しは `security find-generic-password -g` を使う**。`-w` は非 ASCII
   パスワードを hex 文字列で出力し、ASCII と区別がつかない。`-g` の `password:` 行は
   非ASCII → `0x<HEX> "..."` / ASCII → `"<生の値>"` で常に区別できる(hex に見える ASCII
