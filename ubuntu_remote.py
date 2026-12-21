@@ -3,11 +3,11 @@
 #
 # 姉妹プロジェクト ~/claude/ubuntu_remote (Windows / WPF + RDP ActiveX) の macOS 版。
 # macOS には埋め込み可能な RDP コントロールが無いため、tkinter のプロファイル管理 UI から
-# FreeRDP (xfreerdp) を子プロセスとして起動する軽量ランチャー構成をとる。
+# FreeRDP (sdl-freerdp) を子プロセスとして起動する軽量ランチャー構成をとる。
 #
 # - プロファイル: ~/Library/Application Support/UbuntuRemote/profiles.json(パスワードは含めない)
 # - パスワード:   macOS Keychain(service=UbuntuRemote, account=プロファイルID)
-# - ログ:         ~/Library/Application Support/UbuntuRemote/app.log(xfreerdp の出力もここへ)
+# - ログ:         ~/Library/Application Support/UbuntuRemote/app.log(sdl-freerdp の出力もここへ)
 
 from __future__ import annotations  # システム python3 (3.9) では X | Y 注釈にこれが必須
 
@@ -27,7 +27,7 @@ APP_NAME = "UbuntuRemote"
 APP_DISPLAY_NAME = "Remote"   # メニューバー / About に出す名前(APP_NAME は保存先・Keychain 用で変えない)
 APP_ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "Ubuntu Remote.app", "Contents", "Resources", "AppIcon.icns")
-APP_VERSION = "1.0"           # Ubuntu Remote.app の CFBundleShortVersionString と揃える
+APP_VERSION = "1.1"           # Ubuntu Remote.app の CFBundleShortVersionString と揃える
 SUPPORT_DIR = os.path.expanduser(f"~/Library/Application Support/{APP_NAME}")
 PROFILES_PATH = os.path.join(SUPPORT_DIR, "profiles.json")
 LOG_PATH = os.path.join(SUPPORT_DIR, "app.log")
@@ -83,7 +83,7 @@ def default_profile() -> dict:
         "id": str(uuid.uuid4()),
         "name": "",
         "host": "",
-        "port": 3389,
+        "port": 3390,      # 接続先は xrdp = 3390 に統一(3389 は GNOME のリモートログイン)
         "username": "",
         "domain": "",
         "redirect_clipboard": True,
@@ -96,21 +96,33 @@ def display_text(profile: dict) -> str:
     return profile["name"].strip() or f"{profile['username']}@{profile['host']}"
 
 
+class ProfilesLoadError(Exception):
+    """profiles.json はあるのに読めない。空一覧とは区別する(空扱いで保存すると全消しになる)。"""
+
+
 def load_profiles() -> list[dict]:
     try:
         with open(PROFILES_PATH, encoding="utf-8") as f:
             raw = json.load(f)
     except FileNotFoundError:
         return []
-    except (json.JSONDecodeError, OSError) as e:
+    except (ValueError, OSError) as e:  # ValueError = JSON 構文エラー / UTF-8 でない
         log(f"profiles.json の読み込みに失敗: {e}")
-        return []
+        raise ProfilesLoadError(str(e)) from e
     if not isinstance(raw, list) or not all(isinstance(p, dict) for p in raw):
-        # 手編集で壊れた JSON(トップレベルが配列でない等)で起動時に落ちないようにする
-        log("profiles.json の形式が不正(プロファイルの配列ではない)のため無視します")
-        return []
+        # 手編集で壊れた JSON(トップレベルが配列でない等)
+        log("profiles.json の形式が不正(プロファイルの配列ではない)")
+        raise ProfilesLoadError("プロファイルの配列ではありません")
     # 将来フィールドを増やしたとき古い JSON でも欠損キーで落ちないよう既定値に重ねる
     return [{**default_profile(), **p} for p in raw]
+
+
+def set_aside_broken_profiles() -> str:
+    """読めない profiles.json を退避して退避先パスを返す(次の保存で上書きして失わないため)。"""
+    backup = f"{PROFILES_PATH}.broken-{time.strftime('%Y%m%d-%H%M%S')}"
+    os.replace(PROFILES_PATH, backup)
+    log(f"読めない profiles.json を退避: {backup}")
+    return backup
 
 
 def save_profiles(profiles: list[dict]) -> None:
@@ -194,9 +206,16 @@ def password_problem(password: str) -> str | None:
 
 # ---------------------------------------------------------------- 接続前チェック
 
+# 起動してから使ったことのあるローカル IP。Wi-Fi と有線の切り替え等で IP が変わると、
+# サーバーに残った切断前の自分の接続が旧 IP のまま見えるので、それも自分とみなす。
+_seen_local_ips: set[str] = set()
+
+
 def _local_ipv4s() -> set[str]:
+    """この Mac の IPv4(起動後に使った旧 IP を含む)。"""
     r = subprocess.run(["ifconfig"], capture_output=True, text=True)
-    return set(re.findall(r"\binet (\d+\.\d+\.\d+\.\d+)", r.stdout))
+    _seen_local_ips.update(re.findall(r"\binet (\d+\.\d+\.\d+\.\d+)", r.stdout))
+    return set(_seen_local_ips)
 
 
 def other_rdp_clients(host: str, port: int) -> list[str] | None:
@@ -205,8 +224,8 @@ def other_rdp_clients(host: str, port: int) -> list[str] | None:
     xrdp は同一セッションへ新しい接続が来ると古い接続を蹴る(CLAUDE.md
     「接続がすぐ切れるとき」参照。2026-08-08 に別マシンとの蹴り合いを実測)ため、
     先客がいるときはこちらから接続しない、の判定に使う。接続先で ss を実行する
-    必要があるので ssh(鍵認証)経由。この Mac 自身の接続(= 全ローカル IP)は
-    先客に数えない。ssh が通らない・ss が無いなど確認できない場合は None を返す
+    必要があるので ssh(鍵認証)経由。この Mac 自身の接続(= 全ローカル IP。
+    起動後に使った旧 IP も含む)は先客に数えない。ssh が通らない・ss が無いなど確認できない場合は None を返す
     (= 判定不能。ガードは best-effort とし、従来どおり接続する)。
     """
     try:
@@ -290,22 +309,24 @@ def build_rdp_args(profile: dict) -> list[str]:
 
 
 class Session:
-    """1 プロファイル分の xfreerdp プロセスと自動再接続を管理する。
+    """1 プロファイル分の sdl-freerdp プロセスと自動再接続を管理する。
 
     FreeRDP 組み込みの +auto-reconnect で回復できず異常終了した場合に、最大
     RETRY_MAX 回・RETRY_INTERVAL 秒間隔で再起動する(Windows 版の RdpSessionView と
     同じ方針)。ユーザー起因の終了(USER_EXIT_CODES、ウィンドウを閉じた場合の
     131+中断ログ、「切断」ボタン経由)ではリトライしない。
     接続前(初回・再接続とも)に other_rdp_clients で先客(別 PC)を確認し、
-    いれば接続しない(相手を蹴って奪い合いになるのを防ぐ)。
+    いれば接続しない(相手を蹴って奪い合いになるのを防ぐ)。ただし ignore_peers の IP は
+    ユーザーが「それでも接続する」と承知した相手なので、再接続時も含めて止めない。
     """
 
-    def __init__(self, profile: dict, xfreerdp: str):
+    def __init__(self, profile: dict, xfreerdp: str, ignore_peers: frozenset[str] = frozenset()):
         self.profile = profile
+        self.ignore_peers = ignore_peers
         self.xfreerdp = xfreerdp
         self.state = "接続中"
         self.alive = True
-        self.blocked_by: str | None = None  # 接続を中止させた先客の IP(UI 通知用)
+        self.blocked_by: list[str] = []     # 接続を中止させた先客の IP(UI 通知用)
         self.kicked_by: str | None = None   # 接続後にこちらを蹴った別 PC の IP(UI 通知用)
         self._has_password = False          # False なら SDL の認証ダイアログを待つ
         self._proc: subprocess.Popen | None = None
@@ -361,12 +382,16 @@ class Session:
                     pass
         return proc
 
-    def _window_script(self, body: str) -> str:
-        """このセッションのウィンドウ(タイトルで特定)を操作する AppleScript を組み立てる。"""
+    def _window_script(self, pid: int, body: str) -> str:
+        """このセッションのウィンドウを操作する AppleScript を組み立てる。
+
+        sdl-freerdp はセッションごとに別プロセスなので、名前ではなく pid で特定する
+        (名前だと複数同時接続時に最初の 1 プロセスしか見ない)。
+        """
         title = display_text(self.profile).replace("\\", "\\\\").replace('"', '\\"')
         return (
             'tell application "System Events" to tell '
-            '(first process whose name contains "sdl-freerdp")\n'
+            f'(first process whose unix id is {pid})\n'
             f'  set win to first window whose name contains "{title}"\n'
             f'{body}\n'
             'end tell'
@@ -379,6 +404,7 @@ class Session:
         # (/smart-sizing 有効なので中身も追従して拡大される)。
         w, h = SCREEN_SIZE
         script = self._window_script(
+            self._proc.pid,
             '  set position of win to {0, 25}\n'
             f'  set size of win to {{{w}, {h - 25}}}'
         )
@@ -412,7 +438,12 @@ class Session:
         threading.Thread(target=self._toggle_fullscreen, daemon=True).start()
 
     def _toggle_fullscreen(self) -> None:
+        proc = self._proc
+        if proc is None or proc.poll() is not None:  # 先客確認中・再接続の待機中
+            log(f"全画面切り替え: ウィンドウがまだありません: {display_text(self.profile)}")
+            return
         script = self._window_script(
+            proc.pid,
             '  set value of attribute "AXFullScreen" of win to '
             'not (value of attribute "AXFullScreen" of win)'
         )
@@ -483,16 +514,17 @@ class Session:
             if self._stop_event.is_set():  # チェック中(ssh 最大数秒)の「切断」
                 self.state = "切断"
                 break
-            if others:
-                self.blocked_by = ", ".join(others)
+            blockers = [ip for ip in others or [] if ip not in self.ignore_peers]
+            if blockers:
+                self.blocked_by = blockers
                 self.state = "先客あり"
-                log(f"接続中止: {display_text(self.profile)} には別の PC が接続中 ({self.blocked_by})")
+                log(f"接続中止: {display_text(self.profile)} には別の PC が接続中 ({', '.join(blockers)})")
                 break
             started = time.monotonic()
             try:
                 self._proc = self._spawn()
             except OSError as e:
-                log(f"xfreerdp の起動に失敗: {e}")
+                log(f"sdl-freerdp の起動に失敗: {e}")
                 self.state = "起動失敗"
                 break
             if self._stop_event.is_set():  # _spawn 中に「切断」された場合の取りこぼし防止
@@ -596,7 +628,7 @@ class ProfileDialog(tk.Toplevel):
             messagebox.showwarning("入力不足", "ホストとユーザー名は必須です。", parent=self)
             return
         try:
-            port = int(self._vars["port"].get().strip() or "3389")
+            port = int(self._vars["port"].get().strip() or "3390")
             if not 1 <= port <= 65535:
                 raise ValueError(port)
         except ValueError:
@@ -630,7 +662,7 @@ class MainWindow:
         self.root = root
         self.root.title("Ubuntu Remote")
         self.root.geometry("560x320")
-        self.profiles = load_profiles()
+        self.profiles = self._load_profiles_or_set_aside()
         self.sessions: dict[str, Session] = {}  # profile id → Session
         self.xfreerdp = find_xfreerdp()
 
@@ -667,9 +699,30 @@ class MainWindow:
         if not self.xfreerdp:
             messagebox.showwarning(
                 "FreeRDP が見つかりません",
-                "xfreerdp が見つかりません。接続には FreeRDP が必要です。\n\n"
+                "sdl-freerdp が見つかりません。接続には FreeRDP が必要です。\n\n"
                 "  brew install freerdp\n\n"
                 "プロファイルの管理だけならこのまま使えます。")
+
+    def _load_profiles_or_set_aside(self) -> list[dict]:
+        try:
+            return load_profiles()
+        except ProfilesLoadError as e:
+            reason = str(e)
+        try:
+            backup = set_aside_broken_profiles()
+        except OSError as e:
+            # 退避できないまま続けると次の保存で上書きしてしまうので起動しない
+            log(f"profiles.json の退避に失敗: {e}")
+            messagebox.showerror(
+                "プロファイルを読み込めません",
+                f"{PROFILES_PATH} を読み込めず、退避もできないため終了します。\n\n{reason}\n{e}")
+            sys.exit(1)
+        messagebox.showwarning(
+            "プロファイルを読み込めません",
+            f"profiles.json を読み込めなかったため、空の一覧で起動します。\n\n{reason}\n\n"
+            f"元のファイルは次の場所に退避しました:\n{backup}\n\n"
+            "復元するには、アプリを終了し、内容を直してから profiles.json に戻してください。")
+        return []
 
     def show_about(self) -> None:
         freerdp = "見つかりません"
@@ -709,14 +762,18 @@ class MainWindow:
             if self.tree.exists(pid):
                 self.tree.set(pid, "state", session.state)
             if not session.alive and session.blocked_by:
-                blocked, session.blocked_by = session.blocked_by, None
-                messagebox.showwarning(
-                    "先客あり",
-                    f"{display_text(session.profile)} には別の PC ({blocked}) が接続中のため、"
-                    "接続を中止しました。\n"
-                    "接続すると相手を切断してしまいます(xrdp は同一セッションの新しい接続が"
-                    "古い接続を蹴ります)。\n"
-                    "相手側の RDP クライアントを終了してから接続し直してください。")
+                blocked, session.blocked_by = session.blocked_by, []
+                if messagebox.askyesno(
+                        "先客あり",
+                        f"{display_text(session.profile)} には別の PC ({', '.join(blocked)}) が接続中のため、"
+                        "接続を中止しました。\n"
+                        "接続すると相手を切断してしまいます(xrdp は同一セッションの新しい接続が"
+                        "古い接続を蹴ります)。通常は相手側の RDP クライアントを終了してから"
+                        "接続し直してください。\n\n"
+                        "この IP が自分の古い接続だと分かっている場合などは、このまま接続できます。\n"
+                        "それでも接続しますか?",
+                        icon="warning", default="no"):
+                    self._connect_anyway(pid, session.ignore_peers | frozenset(blocked))
             if not session.alive and session.kicked_by:
                 kicked, session.kicked_by = session.kicked_by, None
                 messagebox.showwarning(
@@ -760,6 +817,16 @@ class MainWindow:
             messagebox.showinfo("接続済み", f"{display_text(profile)} は既に接続中です。")
             return
         self.sessions[profile["id"]] = Session(profile, self.xfreerdp)
+        self.refresh_tree()
+
+    def _connect_anyway(self, pid: str, ignore_peers: frozenset[str]) -> None:
+        """「先客あり」をユーザーが承知のうえで接続する。"""
+        profile = next((p for p in self.profiles if p["id"] == pid), None)
+        existing = self.sessions.get(pid)
+        if not profile or (existing and existing.alive):
+            return
+        log(f"先客を承知で接続: {display_text(profile)} ({', '.join(sorted(ignore_peers))})")
+        self.sessions[pid] = Session(profile, self.xfreerdp, ignore_peers)
         self.refresh_tree()
 
     def disconnect(self) -> None:
@@ -908,7 +975,7 @@ def main() -> None:
     set_macos_app_icon(APP_ICON_PATH)
     SCREEN_SIZE = (root.winfo_screenwidth(), root.winfo_screenheight())
     MainWindow(root)
-    # ランチャーを閉じても接続中の xfreerdp ウィンドウは残る(自動再接続の監視だけ止まる)
+    # ランチャーを閉じても接続中の sdl-freerdp ウィンドウは残る(自動再接続の監視だけ止まる)
     root.mainloop()
     log("終了")
 

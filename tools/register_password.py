@@ -31,13 +31,30 @@ import ubuntu_remote as ur
 # 接続先で su を pty 駆動するチェッカー。su は同一ユーザーからでもパスワードを
 # 求める(root からは求めない)ので、必ず一般ユーザーで ssh すること。
 PAMCHECK = r'''
-import os, pty, sys, time
+import os, pty, select, signal, sys, time
+signal.alarm(30)  # 何かで詰まっても接続先に居残らない
 user = sys.argv[1]
 pw = sys.stdin.readline().rstrip("\n")
 pid, fd = pty.fork()
 if pid == 0:
+    os.environ["LC_ALL"] = "C"  # プロンプトを "Password:" に固定する
     os.execvp("su", ["su", user, "-c", "true"])
-time.sleep(0.7)
+# プロンプトが出る前に送ると su に入力を捨てられるので、出るまで待つ
+seen = b""
+deadline = time.monotonic() + 15
+while b"assword" not in seen:
+    if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
+        break
+    try:
+        data = os.read(fd, 4096)
+    except OSError:
+        break
+    if not data:
+        break
+    seen += data
+if b"assword" not in seen:
+    # root で ssh した場合など。検証していないので OK とも NG とも言わない
+    sys.exit("su がパスワードを求めませんでした: " + ascii(seen.decode(errors="replace")))
 os.write(fd, (pw + "\n").encode())
 try:
     while os.read(fd, 4096):
@@ -50,8 +67,11 @@ print("PAM_OK" if os.waitstatus_to_exitcode(status) == 0 else "PAM_NG")
 
 
 def main() -> int:
-    # profiles.json が無い・壊れている場合もトレースバックでなく空一覧/未検出で返す
-    profiles = ur.load_profiles()
+    try:
+        profiles = ur.load_profiles()  # ファイルが無ければ空一覧
+    except ur.ProfilesLoadError as e:
+        print(f"❌ profiles.json を読み込めません: {e}")
+        return 1
     if len(sys.argv) < 2:
         print(__doc__)
         print("登録済みプロファイル:")
@@ -80,14 +100,22 @@ def main() -> int:
     print(f"入力を受け取りました({len(pw)} 文字)。{ssh_host} の PAM で検証します...")
     remote = f"/tmp/pamcheck-{uuid.uuid4().hex[:8]}.py"
     ssh = ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", ssh_host]
-    up = subprocess.run(ssh + [f"cat > {remote}"], input=PAMCHECK, text=True)
+    try:
+        up = subprocess.run(ssh + [f"cat > {remote}"], input=PAMCHECK, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        print(f"❌ {ssh_host} への ssh がタイムアウトしました。")
+        return 1
     if up.returncode != 0:
         print(f"❌ {ssh_host} に ssh できません(鍵認証が必要)。")
         return 1
     # ユーザー名はリモートのシェルを経由するので必ずクォートする(空白や記号を含む値の対策)
-    run = subprocess.run(
-        ssh + [f"python3 {remote} {shlex.quote(user)}; rm -f {remote}"],
-        input=pw + "\n", capture_output=True, text=True)
+    try:
+        run = subprocess.run(
+            ssh + [f"python3 {remote} {shlex.quote(user)}; rm -f {remote}"],
+            input=pw + "\n", capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        print(f"❌ {ssh_host} での検証がタイムアウトしました。保存していません。")
+        return 1
 
     if "PAM_OK" in run.stdout:
         if not ur.keychain_set_password(profile["id"], pw):
